@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hello</string>
+    <string name="tap_me">点我</string>
+    <string name="tapped">点击了 %1$d 次</string>
+    <string name="tapped_zero">点击了 0 次</string>
+</resources>
