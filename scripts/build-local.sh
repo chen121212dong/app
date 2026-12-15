@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")/.."
 
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
 export ANDROID_HOME=/root/android-sdk
 export ANDROID_SDK_ROOT=/root/android-sdk
 export GRADLE_USER_HOME=/root/.gradle

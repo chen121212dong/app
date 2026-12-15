@@ -34,7 +34,7 @@ if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
   rm -rf "$SDK/cmdline-tools/latest"
   mv /tmp/cmdline-tools/cmdline-tools "$SDK/cmdline-tools/latest"
 fi
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
 yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses --sdk_root="$SDK" >/dev/null 2>&1 || true
 "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --install \
   "platforms;android-34" "build-tools;34.0.0" "platform-tools"
