@@ -71,13 +71,13 @@ sh scripts/build-local.sh        # → app/build/outputs/apk/debug/app-debug.apk
 ## 已知约束 / 坑
 
 1. **FUSE noexec**：`./gradlew` 报 Permission denied → 用 `sh gradlew`。
-2. **aapt2 架构**：官方 aapt2/aapt/aidl/zipalign 是 x86-64 → qemu + amd64 libc 翻译；SDK 34/37 两套都已包装。
+2. **aapt2 架构**：官方 aapt2/aapt/aidl/zipalign 是 x86-64 → qemu + amd64 libc 翻译；build-tools 37.0.0 已全部包装。
 3. **AGP 自带 aapt2**：来自 Maven 缓存（9.5.3 仍用 `aapt2-8.5.2-11315950`）→ 靠全局 `android.aapt2FromMavenOverride`。
 4. **新 cmdline-tools 的 `android` 也是 x86-64** → 用旧版 9477386 纯 Java sdkmanager。
 5. **arm64 源没有 amd64 包** → 单独配 `archive.ubuntu.com` 的 `[arch=amd64]` 源。
 6. **proot 缺 `/usr/share/man/man1`** → 不建目录则 apt 配不了 java。
 7. **Compose BOM 要求 compileSdk ≥37.1** → 用 `release(37){minorApiLevel=2}` 指定 37.2，光写整数 37 会被判为 37.0 而失败。
-8. **AGP 9 移除 kapt** → Room/Hilt 用 KSP（2.3.15，已与 Kotlin 版本解绑）；kapt/KSP 与 `org.jetbrains.kotlin.android` 插件均不再需要。
+8. **AGP 9 移除 kapt** → Room/Hilt 用 KSP（2.3.15，已与 Kotlin 版本解绑）；不再需要 `org.jetbrains.kotlin.android` 插件，kapt 已移除。
 9. **版本目录别名冲突**：`[versions]` 里的版本键名不能与库/插件别名前缀混淆，曾把 `room`/`ksp` 版本写进 `[libraries]` 导致"无效依赖表示法"。
 10. **仓库公开**：勿提交私钥；`.ssh/` 已忽略，私钥在 `/root/.ssh/id_ed25519`。
 11. **Robolectric UI 测试**：需 `testOptions.unitTests.isIncludeAndroidResources = true`，否则报 `Unable to resolve activity for ComponentActivity`；测试用 `@Config(sdk = [35])`。

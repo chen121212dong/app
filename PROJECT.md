@@ -46,8 +46,8 @@
 
 ```
 app/                                ← 本地仓库根
-├── .github/workflows/build.yml     CI 配置：构建 + 发 Release
-├── .gitignore                      忽略规则（含 .ssh/）
+├── .github/workflows/build.yml     CI 配置：测试 + 构建 + 发 Release
+├── .gitignore                      忽略规则（含 .ssh/、.kotlin/）
 ├── .ssh/
 │   ├── config                      SSH 配置，指向 /root/.ssh 的私钥
 │   └── id_ed25519.pub              公钥（私钥不在仓库里）
@@ -57,6 +57,7 @@ app/                                ← 本地仓库根
 ├── settings.gradle.kts             仓库源与模块声明
 ├── gradle/libs.versions.toml       版本目录（所有依赖/插件版本集中管理）
 ├── gradle.properties                JVM 内存、并行、缓存开关
+├── PROJECT.md / environment.md / DEVELOPMENT_LOG.md   项目文档
 ├── scripts/
 │   ├── setup-local-build.sh        本地工具链一次性装机
 │   └── build-local.sh              本地出包
@@ -84,21 +85,14 @@ app/                                ← 本地仓库根
 ### 执行步骤
 
 1. Checkout 代码
-2. 装 JDK 17
+2. 装 JDK 21
 3. 配 Gradle（带缓存）
 4. `chmod +x gradlew`
-5. `./gradlew assembleDebug --no-daemon --stacktrace`
-6. 上传 Artifacts（保留 14 天）
-7. **发布到 Releases**（tag 名 `build-<序号>`，标记为 prerelease）
-
-### 构建历史
-
-| 运行 | 提交 | 结果 | 耗时 |
-|---|---|---|---|
-| #1 | `32815d0` init | ✅ success | 2m 39s |
-| #2 | `511d35b` .ssh ignore | ✅ success | 48s（缓存生效） |
-| #3 | `62a4365` CI 修正 | ✅ success | 2m 14s |
-| #4 | `d1226ed` 发布 Releases | ✅ success | — |
+5. **跑单元测试**：`./gradlew testDebugUnitTest --no-daemon --stacktrace`
+6. `./gradlew assembleDebug --no-daemon --stacktrace`
+7. 上传 debug APK 到 Artifacts（保留 14 天）
+8. 若配置了签名 Secrets：解 `KEYSTORE_BASE64`、跑 `./gradlew assembleRelease`、上传已签名 release APK
+9. **发布到 Releases**（tag 名 `build-<序号>`，标记为 prerelease；有签名时同时含 `app-release.apk`）
 
 缓存生效后单次构建约 1–2 分钟。
 
@@ -156,7 +150,7 @@ git commit -m "feat: 你的改动"
 git push
 ```
 
-2 分钟后 Releases 里就有新的 APK。
+CI 跑完（约 1–2 分钟）后 Releases 里就有新的 APK。
 
 ---
 
@@ -185,7 +179,7 @@ git push
 
 当前状态：**没有泄露**。已做过全历史扫描，确认：
 
-- 两个提交里从未出现 `.ssh/` 或私钥文件
+- 全部提交历史里从未出现 `.ssh/` 或私钥文件
 - 全部 git 对象里 0 命中 `BEGIN OPENSSH PRIVATE KEY`
 - `.ssh/` 已被 `.gitignore` 挡住
 
@@ -356,19 +350,18 @@ sh gradlew testDebugUnitTest      # 跑全部 5 个测试
 
 ### 学习路线建议
 
-按这个顺序走，每步都建立在上一部跑通的基础上：
+当前项目已经是 Compose + MVVM 架构，可按下面的顺序继续深入（每一步都可以在现有代码上扩展）：
 
-1. **Kotlin 基础** —— 变量、函数、null 安全、类与接口、lambda
+1. **Kotlin 基础** —— 变量、函数、null 安全、类与接口、lambda、协程
 2. **Activity 生命周期** —— onCreate / onStart / onResume / onPause / onStop / onDestroy
-3. **XML 布局** —— 常用控件、ConstraintLayout 约束、资源引用
-4. **列表与适配器** —— RecyclerView
-5. **数据持久化** —— SharedPreferences → Room
-6. **异步与协程** —— 协程基础、`viewModelScope`
-7. **网络请求** —— Retrofit + 协程
-8. **架构模式** —— ViewModel、LiveData / StateFlow、MVVM
-9. **Jetpack Compose** —— 声明式 UI（前面几项打牢再上）
-
-> 不要一上来就 Compose。先用 Kotlin + XML 把「构建 → 安装 → 看日志 → 改 → 再构建」这个循环跑熟，后面学什么都快。
+3. **Jetpack Compose** —— Composable、状态提升、`remember` / `collectAsState`、布局与列表（`LazyColumn`）
+4. **ViewModel + StateFlow** —— UI 状态管理，已有计数器示例可对照
+5. **数据持久化** —— Room（已有），可继续学关系表、迁移、DataStore
+6. **异步与协程** —— `viewModelScope`、Flow 操作符、异常处理
+7. **网络请求** —— Retrofit + 协程（已有），可继续学错误处理、分页、拦截器
+8. **依赖注入** —— Hilt（已有），可继续学 Module、作用域、测试替身
+9. **测试** —— ViewModel 单测 + Robolectric Compose 测试（已有），可继续学 UI 测试覆盖与 TDD
+10. **架构深化** —— MVI、模块化、正式签名与发布流程
 
 ---
 
@@ -423,6 +416,10 @@ git log --oneline
 
 # 本地出包（离线保底，FUSE 下需 sh 前缀）
 sh scripts/build-local.sh
+sh gradlew assembleRelease    # 正式签名包（keystore 在 /root/keystore/）
+
+# 跑测试（ViewModel 单测 + Robolectric UI 测试）
+sh gradlew testDebugUnitTest
 
 # 环境重建后一次性装机
 sh scripts/setup-local-build.sh
