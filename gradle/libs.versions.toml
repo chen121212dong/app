@@ -2,6 +2,7 @@
 agp = "9.5.3"
 jdk = "21"
 compileSdk = "37"
+compileSdkMinor = "2"
 minSdk = "24"
 kotlin = "2.5.0"          # Compose compiler 插件版本；AGP9 内置 Kotlin 编译器
 composeBom = "2026.12.00"
@@ -15,6 +16,12 @@ androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx"
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 material = { module = "com.google.android.material:material", version.ref = "material" }
 androidx-constraintlayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "constraintlayout" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+activity-compose = { module = "androidx.activity:activity-compose", version = "1.9.3" }
+lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version = "2.8.7" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
