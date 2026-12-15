@@ -80,9 +80,29 @@ sh scripts/build-local.sh        # → app/build/outputs/apk/debug/app-debug.apk
 8. **AGP 9 移除 kapt** → Room/Hilt 用 KSP（2.3.15，已与 Kotlin 版本解绑）；kapt/KSP 与 `org.jetbrains.kotlin.android` 插件均不再需要。
 9. **版本目录别名冲突**：`[versions]` 里的版本键名不能与库/插件别名前缀混淆，曾把 `room`/`ksp` 版本写进 `[libraries]` 导致"无效依赖表示法"。
 10. **仓库公开**：勿提交私钥；`.ssh/` 已忽略，私钥在 `/root/.ssh/id_ed25519`。
+11. **Robolectric UI 测试**：需 `testOptions.unitTests.isIncludeAndroidResources = true`，否则报 `Unable to resolve activity for ComponentActivity`；测试用 `@Config(sdk = [35])`。
+12. **依赖下载偶发 TLS 握手失败**：重试即可（加长超时或降低 `--max-workers`）。
+
+## 正式签名（仓库外）
+
+| 项 | 位置 |
+|---|---|
+| keystore | `/root/keystore/release.jks`（PKCS12，别名 `yg-release`，有效期 10000 天） |
+| 签名属性 | `/root/keystore/signing.properties`（权限 600） |
+
+`app/build.gradle.kts` 优先读 CI 环境变量 `KEYSTORE_FILE`/`KEYSTORE_PASSWORD`/`KEYSTORE_ALIAS`/`KEY_PASSWORD`，其次读本机 signing.properties；都没有则不签名。
+CI 需配四个 Secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEYSTORE_ALIAS`、`KEY_PASSWORD`。
+**备份 `/root/keystore/`**，丢了就无法签出同签名更新包。
+
+## 测试
+
+- `CounterViewModelTest` 3 个（MockK + coroutines-test）
+- `CounterScreenTest` 2 个（Compose UI + Robolectric，JVM 上跑，无需真机）
+- 运行：`sh gradlew testDebugUnitTest`（全部 5 个通过）
 
 ## CI / 发布
 
-- GitHub Actions：push main/master 自动 `assembleDebug`（JDK 21），上传 Artifacts（14 天）+ 发 Releases（tag `build-NN`）
+- GitHub Actions：push main/master 自动 **跑测试** + `assembleDebug`（JDK 21），上传 Artifacts（14 天）+ 发 Releases（tag `build-NN`）
+- 配了签名 Secrets 时额外构建并发布已签名 `app-release.apk`；未配置则跳过
 - Releases 直链：`https://github.com/chen121212dong/app/releases/download/build-NN/app-debug.apk`
 - 已验证：升级后 APK 装机，Compose 计数器递增 + Room 持久化 + 网络请求（显示 jsonplaceholder 的 title）全部正常（2026-12-15）

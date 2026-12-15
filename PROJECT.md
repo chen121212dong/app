@@ -320,6 +320,29 @@ SDK 装在原生文件系统 `/root/android-sdk`（`/sdcard` 是 FUSE，noexec�
 
 ---
 
+## 九又二分之一、正式签名与测试
+
+### 正式签名
+
+- keystore：`/root/keystore/release.jks`（PKCS12，别名 `yg-release`），密码在 `/root/keystore/signing.properties`，**都在仓库外**
+- `app/build.gradle.kts` 读签名配置的顺序：CI 环境变量 `KEYSTORE_FILE` / `KEYSTORE_PASSWORD` / `KEYSTORE_ALIAS` / `KEY_PASSWORD` → 本机 `/root/keystore/signing.properties`；都没有则不签名（debug 仍可构建）
+- 本地出正式包：`sh gradlew assembleRelease` → `app/build/outputs/apk/release/app-release.apk`
+- CI：仓库配好 `KEYSTORE_BASE64`（base64 的 keystore）、`KEYSTORE_PASSWORD`、`KEYSTORE_ALIAS`、`KEY_PASSWORD` 四个 Secrets 后自动构建并发布已签名 release；未配置则跳过
+- 备份提醒：换手机或重装环境前要自己备份 `/root/keystore/`，丢了就无法再签出同签名的更新包
+
+### 测试
+
+```bash
+sh gradlew testDebugUnitTest      # 跑全部 5 个测试
+```
+
+- `CounterViewModelTest`（3 个）：用 MockK mock Repository + `kotlinx-coroutines-test` 测 increment 写库、loadTodo 成功/失败态
+- `CounterScreenTest`（2 个）：Compose UI 测试用 Robolectric 在 JVM 上跑（`@Config(sdk = [35])`），不需要真机/模拟器
+- 关键配置：`testOptions.unitTests.isIncludeAndroidResources = true`（Robolectric 需要合并清单与资源，否则报 Activity 无法解析）
+- CI 在构建前跑 `testDebugUnitTest`，挂掉即中止
+
+---
+
 ## 十、待办与后续方向
 
 ### 可选补强
@@ -327,9 +350,9 @@ SDK 装在原生文件系统 `/root/android-sdk`（`/sdcard` 是 FUSE，noexec�
 - [x] 装 APK 到手机验证一次——计数器递增 + 网络请求均正常
 - [x] 补本地构建能力（JDK + SDK + build-tools + aapt2 兼容）——2026-12-15 完成
 - [x] 升级到 2026 年底最新栈——Gradle 9.9.3 / AGP 9.5.3 / 内置 Kotlin / SDK 37.2 / Compose + ViewModel/Room/Hilt/Retrofit，2026-12-15 完成
-- [ ] 加 `assembleRelease` + 正式签名（需要 keystore）
-- [ ] 确保 keystore 不提交进仓库
-- [ ] 写 Compose UI 测试与 ViewModel 单元测试
+- [x] 加 `assembleRelease` + 正式签名——2026-12-15 完成
+- [x] 确保 keystore 不提交进仓库——keystore 与密码在 `/root/keystore/`（仓库外）
+- [x] 写 Compose UI 测试与 ViewModel 单元测试——ViewModel 3 个单测 + Robolectric UI 2 个测试，全绿
 
 ### 学习路线建议
 

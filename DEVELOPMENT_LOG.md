@@ -107,6 +107,37 @@ adb 直连不可用（Shizuku 未开、无线调试端口随机），改走系�
 ### 阶段成果
 从旧栈全面升级到 2026 年底最新栈，双通道出包都验证通过，三份文档同步更新。共 8 个提交。
 
+## 第四阶段：正式签名与测试（2026-12-15 深夜）
+
+补齐最后三项待办：release 正式签名、keystore 不入库、ViewModel + Compose 测试。
+
+### 1. 正式签名
+- 在仓库外生成 keystore：`/root/keystore/release.jks`（PKCS12，别名 `yg-release`，RSA 2048，10000 天），签名属性放 `/root/keystore/signing.properties`（权限 600）。
+- `app/build.gradle.kts` 读签名配置的顺序：环境变量 `KEYSTORE_FILE`/`KEYSTORE_PASSWORD`/`KEYSTORE_ALIAS`/`KEY_PASSWORD` → 本机 signing.properties；都没有则不签名，debug 仍能构建（对 CI/别人 clone 都友好）。
+- 踩坑：Kotlin 脚本里 `signingConfigs.create` 需要对可空值做 `!!`，否则 `Argument type mismatch: actual type is 'String?'`。
+- 验证：`assembleRelease` 成功（9.1 MB APK），检查到 `APK Sig Block 42`（v2/v3 签名方案）。
+
+### 2. CI 签名（提交 `da9d9d1`）
+- `build.yml` 增加：解 `KEYSTORE_BASE64` 到 runner、有签名 Secrets 才 `assembleRelease`、上传并发布 release APK；没配置就跳过并给 notice。
+- 需在仓库配置 4 个 Secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEYSTORE_ALIAS`、`KEY_PASSWORD`。
+
+### 3. ViewModel 单测（提交 `c9413b8`）
+- 用 MockK mock `CounterRepository` + `kotlinx-coroutines-test`（`StandardTestDispatcher` + `Dispatchers.setMain`）。
+- 3 个用例：increment 写库（saveCount(1)）、loadTodo 成功更新 title、失败显示「加载失败」。
+- 踩坑：`advanceUntilIdle` 要显式 `import kotlinx.coroutines.test.advanceUntilIdle`。
+- 结果：3/3 通过。
+
+### 4. Compose UI 测试（提交 `d719600`）
+- 本机没有设备/模拟器，androidTest 仪器测试跑不了 → 改用 **Robolectric 在 JVM 上跑** Compose UI 测试。
+- 2 个用例：初始计数与按钮显示、点击「加载网络数据」后显示网络返回 title。
+- 踩坑：首次报 `Unable to resolve activity for ComponentActivity` → 需要在 `testOptions.unitTests` 加 `isIncludeAndroidResources = true`，让 Robolectric 拿到合并清单和资源。
+- 踩坑：依赖下载偶发 TLS 握手失败，重试（低并发/延长超时）后恢复。
+- 结果：2/2 通过，加上 ViewModel 共 5 个测试全绿。
+
+### 5. CI 加测试 + 文档
+- `build.yml` 在构建前跑 `testDebugUnitTest`。
+- PROJECT.md / environment.md / DEVELOPMENT_LOG.md 同步签名与测试说明；三条待办全部打勾。
+
 ## 提交历史
 
 | 提交 | 日期 | 内容 |
@@ -125,6 +156,11 @@ adb 直连不可用（Shizuku 未开、无线调试端口随机），改走系�
 | `9c4d327` | 12-15 | Room 持久化（KSP） |
 | `2d67a18` | 12-15 | Hilt 依赖注入 |
 | `ce62d04` | 12-15 | Retrofit 网络层 + Repository + CI 修 JDK 21 |
+| `3024d9d` | 12-15 | 全部文档更新到最新栈 |
+| `f342595` | 12-15 | release 正式签名配置 |
+| `da9d9d1` | 12-15 | CI 用 Secrets 构建并发布已签名 release |
+| `c9413b8` | 12-15 | ViewModel 单元测试（3 个） |
+| `d719600` | 12-15 | Compose UI 测试（Robolectric，2 个） |
 
 ## 经验与备忘
 
@@ -135,4 +171,10 @@ adb 直连不可用（Shizuku 未开、无线调试端口随机），改走系�
 5. **文档日期不等于产物可用性**：AGP 9.6 文档先出但 Maven 未发布，按实际产物取 9.5.3。
 6. **内置 Kotlin 是 AGP 9 大断点**：不再需要 kotlin android 插件，kapt 全面让位 KSP。
 7. **CI 要跟本地一起升**：本地升了 JDK 21 但 CI 还留 17，直接导致 workflow 全红。
-8. **待办**：加 assembleRelease + 正式签名（keystore 不入库）、写 Compose UI 测试与 ViewModel 单元测试。
+8. **签名材料分开存放**：keystore 和密码放仓库外，构建脚本支持「环境变量优先、本地文件兜底、都没有就不签」，既方便 CI 又不影响本地/他人构建。
+9. **没有设备也能测 UI**：Robolectric 在 JVM 上跑 Compose 测试，CI 和本地都能跑；记得开 `isIncludeAndroidResources`。
+10. **测试要跟进架构**：ViewModel 测逻辑用假 Repository，UI 测试只验证显示和交互，各司其职。
+
+## 当前状态
+
+所有待办已完成。主流程：写代码 → `sh gradlew testDebugUnitTest` → `sh scripts/build-local.sh` / push 触发 CI → 下载 APK。下一步可选方向：自定义正式包图标/主题、加入更多页面与导航、持续扩充测试覆盖率。
