@@ -122,6 +122,18 @@ Actions 页面点进某次运行 → 滑到页面底部 → Artifacts 区块 →
 - 产物是 zip，要解压
 - 14 天后自动删除
 
+### 方式三：本地构建（离线保底）
+
+不依赖 GitHub，断网也能出包：
+
+```bash
+cd "/sdcard/dsh/workspace/游戏/app"
+sh scripts/build-local.sh
+```
+
+产物在 `app/build/outputs/apk/debug/app-debug.apk`。首次/环境重建先跑
+`sh scripts/setup-local-build.sh`，详见第八节。
+
 ---
 
 ## 六、日常开发循环
@@ -173,31 +185,45 @@ git push
 1. **不要直接打包发送整个项目目录**，`.ssh/` 会跟着走。分享用 `git clone`
 2. 换手机或重装环境时，要自己备份 `/root/.ssh/id_ed25519`
 
-### ⚠️ 4. 本地完全不能构建
+### ✅ 4. 本地构建已打通（2026-12-15 补齐）
 
-当前四项全缺：
+不再是 CI 单点，GitHub Actions 挂了也能本地出包。四项全部就位：
 
-| 项 | 状态 |
-|---|---|
-| JDK | ❌ 无 |
-| Android platforms | ❌ 无 |
-| build-tools | ❌ 无 |
-| gradlew 可执行 | ❌ FUSE noexec |
+| 项 | 状态 | 位置 |
+|---|---|---|
+| JDK 17 | ✅ | apt `openjdk-17-jdk-headless` 17.0.21.1（系统） |
+| Android platform 34 | ✅ | `/root/android-sdk/platforms/android-34` |
+| build-tools 34.0.0 | ✅ | `/root/android-sdk/build-tools/34.0.0` |
+| gradlew 可执行 | ✅ 绕过 | FUSE noexec，用 `sh gradlew`（脚本已封装） |
 
-**所以现在 CI 是单点。** GitHub Actions 挂了或断网就出不了包。
+SDK 装在原生 `/root/android-sdk`（不放 `/sdcard`，那边 noexec 跑不动二进制）。
+`local.properties` 指向它；因为已被 `.gitignore` 忽略，不影响 CI。
 
-想补本地构建能力的话，需要：装 JDK 17 → 下 Android SDK commandline-tools → 装 platform 34 和对应 build-tools → 解决 aapt2 在 arm64 上的兼容问题（官方二进制是 x86_64）。
+日常出包只需一条命令：
 
-### ⚠️ 5. AAPT2 架构问题（真要本地构建会遇到）
+```bash
+cd "/sdcard/dsh/workspace/游戏/app"
+sh scripts/build-local.sh
+```
 
-Google 官方 build-tools 里的 `aapt2` 是 x86-64 二进制，在 aarch64 手机上直接跑会报 `Exec format error`。
+环境被清空后，用 `sh scripts/setup-local-build.sh` 一键重建，详见第八节。
 
-三条绕法：
-- 用 Ubuntu 自带的原生 `aapt` 包（`apt install aapt`，版本 1:14~beta1）
-- `qemu-user-static` 做二进制翻译（性能有损耗）
-- 用 Termux 社区移植的 build-tools
+### ✅ 5. AAPT2 架构问题（已解决）
 
-**这是纯手机本地构建最硬的一道关。** 走 CI 路线就完全绕开了。
+Google 官方 build-tools 的 `aapt2`/`aapt`/`aidl`/`zipalign` 都是 x86-64 二进制，
+aarch64 上直接跑报 `Exec format error`。已用 `qemu-user-static` 二进制翻译解决，
+覆盖了两处来源：
+
+1. **SDK build-tools**：每个 x86-64 工具改名成 `*.x86_64`，原位置换成 qemu 包装脚本。
+2. **AGP 自带的 aapt2**：AGP 8.5.2 从 Maven 缓存取自己的 `aapt2-8.5.2-11315950-linux`，
+   不走 SDK 那份。用全局属性 `android.aapt2FromMavenOverride` 指向包装好的副本
+   （写在 `/root/.gradle/gradle.properties`，**不进仓库、不影响 CI**）。
+
+前置条件：装 `qemu-user-static` + amd64 运行时库（`libc6:amd64` 等）。
+代价是 aapt2 走翻译有性能损耗，但单次构建仍约 1–2 分钟，可接受。
+
+> 注意：升级 AGP 后 Maven 那份 aapt2 的版本号会变，`setup-local-build.sh` 里的
+> `AGP_AAPT2_REL` 常量和 override 需要同步更新。
 
 ---
 
@@ -234,6 +260,36 @@ cd "/sdcard/dsh/workspace/游戏/app"
 git ls-remote origin          # 能返回 refs/heads/main 就正常
 ```
 
+### 本地构建工具链详解（离线保底，2026-12-15）
+
+SDK 装在原生文件系统 `/root/android-sdk`（`/sdcard` 是 FUSE，noexec，跑不了二进制）。
+组件清单：
+
+| 组件 | 位置 | 来源 |
+|---|---|---|
+| JDK 17 | 系统 `/usr/lib/jvm/java-17-openjdk-arm64` | apt（arm64 原生） |
+| cmdline-tools | `/root/android-sdk/cmdline-tools/latest` | 旧版 9477386（纯 Java，新版 `android` 是 x86-64 跑不了） |
+| platform 34 | `/root/android-sdk/platforms/android-34` | sdkmanager |
+| build-tools 34 | `/root/android-sdk/build-tools/34.0.0` | sdkmanager |
+| aapt2 override | `/root/android-sdk/aapt2-agp/aapt2` | AGP Maven 缓存副本 + qemu 包装 |
+| qemu 翻译 | `/usr/bin/qemu-x86_64-static` + amd64 libc | apt |
+
+**两个脚本：**
+
+- `scripts/setup-local-build.sh` —— 一次性装机：apt 装 JDK/qemu、加 amd64 源装 libc、
+  下 SDK、包装 build-tools 的 x86-64 二进制、配置 aapt2 override。环境清空后重跑。
+- `scripts/build-local.sh` —— 日常出包：设好环境变量，`sh gradlew assembleDebug`。
+
+**关键坑（都已写进脚本）：**
+1. `update-alternatives` 需要 `/usr/share/man/man1`，proot 里常缺 → 先 `mkdir -p`。
+2. 新 cmdline-tools 的 `android` 是 x86-64 → 用旧版 9477386 的纯 Java sdkmanager。
+3. arm64 仓库没有 amd64 包 → 单独加 `archive.ubuntu.com` 的 `[arch=amd64]` 源。
+4. AGP 用的是 Maven 缓存里的 aapt2，不是 SDK 那份 → 必须走
+   `android.aapt2FromMavenOverride`（写在 `/root/.gradle/gradle.properties`，不进仓库）。
+5. `/sdcard` noexec → gradlew 一律加 `sh` 前缀。
+
+配置全部落在 `/root` 或 `~/.gradle`，**不进 git、不影响 GitHub Actions**。
+
 ---
 
 ## 九、当前示例应用
@@ -259,9 +315,9 @@ git ls-remote origin          # 能返回 refs/heads/main 就正常
 
 ### 可选补强
 
-- [ ] 装 APK 到手机验证一次
-- [ ] 补本地构建能力（JDK + SDK + build-tools + aapt2 兼容）
-- [ ] 升级 AGP / Kotlin / compileSdk 到较新版本
+- [x] 装 APK 到手机验证一次——2026-12-15 完成，`com.yg.hello` 计数器点击递增正常
+- [x] 补本地构建能力（JDK + SDK + build-tools + aapt2 兼容）——2026-12-15 完成
+- [ ] 升级 AGP / Kotlin / compileSdk 到较新版本（升级后需更新 aapt2 override 版本号）
 - [ ] 加 `assembleRelease` + 正式签名（需要 keystore）
 - [ ] 确保 keystore 不提交进仓库
 
@@ -292,7 +348,10 @@ git ls-remote origin          # 能返回 refs/heads/main 就正常
 | Releases 里没有 | 看 `permissions: contents: write` 在不在 |
 | `./gradlew` Permission denied | FUSE noexec，用 `sh gradlew` |
 | SSH 报权限太开放 | 私钥不在 `/root/.ssh` 或被 chmod 改过 |
-| `Exec format error`（本地构建） | aapt2 架构不匹配，见第七节第 5 条 |
+| `Exec format error`（本地构建） | x86-64 工具没包装，重跑 `setup-local-build.sh` |
+| `AAPT2 Daemon startup failed` / `Syntax error: "(" unexpected` | AGP 的 aapt2 没走 override，检查 `/root/.gradle/gradle.properties` 的 `android.aapt2FromMavenOverride` |
+| 升级 AGP 后 aapt2 又报架构错 | Maven 缓存 aapt2 版本号变了，更新 `setup-local-build.sh` 的 `AGP_AAPT2_REL` 并重配 override |
+| `Could not determine SDK root` | sdkmanager 要用旧版 9477386，且带 `--sdk_root=/root/android-sdk` |
 | git 一直显示 gradlew 改动 | `core.fileMode false` 没设 |
 | adb 连不上手机 | 无线调试没开，或端口变了（Android 每次随机） |
 
@@ -325,8 +384,11 @@ git ls-remote origin
 # 看提交历史
 git log --oneline
 
-# 本地构建（FUSE 环境下需要 sh 前缀）
-sh gradlew tasks
+# 本地出包（离线保底，FUSE 下需 sh 前缀）
+sh scripts/build-local.sh
+
+# 环境重建后一次性装机
+sh scripts/setup-local-build.sh
 
 # 手动跑一次 workflow（需要 gh 已登录）
 gh workflow run build.yml
