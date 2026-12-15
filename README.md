@@ -1,6 +1,8 @@
 # app
 
-手机端安卓开发练习项目（Kotlin + XML）。
+手机端安卓开发练习项目，2026 年底最新栈：**Jetpack Compose + Material3 + Kotlin（AGP 内置）+ ViewModel/StateFlow + Room + Hilt + Retrofit**，Gradle 9.9.3 / AGP 9.5.3 / JDK 21 / SDK 37.2。
+
+现状与踩坑见 [PROJECT.md](PROJECT.md)，环境见 [environment.md](environment.md)，完整开发过程见 [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md)。
 
 ## 日常循环
 

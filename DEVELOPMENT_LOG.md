@@ -1,13 +1,14 @@
 # 开发过程笔记
 
-> 记录 `com.yg.hello` 从零到可离线出包的完整过程。
+> 记录 `com.yg.hello` 从零到可离线出包、再到升级到 2026 年底最新技术栈的完整过程。
 > 环境细节见 [environment.md](environment.md)，现状速查见 [PROJECT.md](PROJECT.md)。
+> 下文按时间顺序记录：第一、二阶段是历史（当时的 Kotlin+XML/AGP8 描述如实保留），第三阶段已完成全面升级，现状以 PROJECT.md / environment.md 为准。
 
 ## 总览
 
 这是一套「手机上写代码、云端编译出 APK」的安卓练习工程。核心思路是把**写代码**（手机本地 proot 环境）和**编译**（GitHub Actions）拆开，不需要 Android Studio，也不需要本地配 SDK。后来（2026-12-15）又补上了本地离线构建作为保底。
 
-学习路线按「构建 → 安装 → 看日志 → 改 → 再构建」的循环推进，先 Kotlin + XML 打基础，暂不上 Compose。
+学习路线按「构建 → 安装 → 看日志 → 改 → 再构建」的循环推进：早期先用 Kotlin + XML 打基础，第三阶段（2026-12-15 晚）已全面升级到 Compose + 现代架构。
 
 ## 第一阶段：建工程 + 打通 CI（2026-12-13）
 
@@ -67,6 +68,45 @@ adb 直连不可用（Shizuku 未开、无线调试端口随机），改走系�
 ### 阶段成果
 更新 PROJECT.md（+108/−27）、README.md，新增两个脚本并提交推送。清理了约 295 MB 临时下载与日志。
 
+## 第三阶段：升级到 2026 年底最新技术栈（2026-12-15 晚）
+
+目标：从「Kotlin 1.9 + XML + AGP 8.5」全面对齐最新栈，并保留双通道出包。全程分阶段提交，每个小 CL 都能独立编译、好回滚。升级前打了本地 tag `pre-upgrade-20261215` 作回退点。
+
+### 1. 核实真实版本（避免踩文档陷阱）
+- 搜索结果里 AGP 9.6 的文档页已放出，但 Maven 实际最新稳定版是 **9.5.3**（9.6 产物 404）→ 按「取同系列最新稳定版」用 9.5.3。
+- Gradle 9.9.3、Compose BOM 2026.12.00、Compose compiler 插件 2.5.0 均核实存在。
+- platform 稳定包名是 `android-37.0`/`android-37.2`（不是 `android-37`）；build-tools 37.0.0。
+- 装了 JDK 21（arm64 原生）。
+
+### 2. 构建工具链（提交 `207d06f`）
+- 引入 `gradle/libs.versions.toml` 版本目录统一管理。
+- AGP 9 内置 Kotlin：删掉 `org.jetbrains.kotlin.android` 插件；compileSdk/targetSdk 37、Java 21。
+- 保留 XML 先确保能出包——首次试编 `BUILD SUCCESSFUL`，内置 Kotlin 正常工作。
+
+### 3. 本地构建适配（提交 `4289769`）
+- 关键发现：AGP 9.5.3 仍用 `aapt2-8.5.2-11315950`，旧 override 继续有效。
+- 包装 build-tools 37 的 x86-64 工具；脚本 JDK21/SDK37；清缓存后本地构建 32 秒成功。
+
+### 4. UI 转 Compose（提交 `4351895`）
+- BOM 2026.12.00 + Material3，`ComponentActivity` + `setContent`。
+- 连踩两个坑：
+  1. Compose 库要求 compileSdk ≥37.1 → 整数 37 被判为 37.0 失败；查到 AGP 9 的 `CompileSdkSpec`，改用 `release(37){minorApiLevel=2}` 指定 37.2。
+  2. 删了 material 依赖后 Manifest 引用的 Material3 XML 主题找不到 → 换成 `android:Theme.Material.Light.NoActionBar`。
+- APK 从 5.6 MB 涨到 13 MB；装机后 Compose 计数器递增正常。
+
+### 5. 架构组件（四个提交）
+- `26bd87a` ViewModel + StateFlow：计数状态移出 Composable。
+- `9c4d327` Room + KSP：计数持久化。AGP 9 移除 kapt → KSP 2.3.15；踩坑：把 `room`/`ksp` 版本键误写进 `[libraries]` 段导致「无效依赖表示法」，移到 `[versions]` 段解决。
+- `2d67a18` Hilt：`@HiltAndroidApp`/`@AndroidEntryPoint`/`@HiltViewModel`，注入 DAO 和 ViewModel。
+- `ce62d04` Retrofit 3 + Repository + Gson + 协程；**同时修 CI**：`build.yml` 还是 JDK 17，Gradle 9 必失败，改成 21——这就是用户收到的「Build APK: All jobs have failed」邮件的根因。
+
+### 6. 装机验证与清理
+- 最终版 APK（14 MB）装机，逐项实测：Compose UI、计数器递增、Room、Hilt 注入、网络请求（显示 jsonplaceholder 的 title「delectus aut autem」）全部正常。
+- 清理未用依赖条目、消掉 Room schema warning；重新编译 0 警告通过。
+
+### 阶段成果
+从旧栈全面升级到 2026 年底最新栈，双通道出包都验证通过，三份文档同步更新。共 8 个提交。
+
 ## 提交历史
 
 | 提交 | 日期 | 内容 |
@@ -77,6 +117,14 @@ adb 直连不可用（Shizuku 未开、无线调试端口随机），改走系�
 | `d1226ed` | 12-13 | CI 发布 APK 到 Releases |
 | `962e2fe` | 12-13 | 添加 PROJECT.md（现状与排障） |
 | `a106dae` | 12-15 | 本地离线构建工具链 + APK 验证 |
+| `ef0098b` | 12-15 | environment.md + 本开发日志 |
+| `207d06f` | 12-15 | 构建链升级：Gradle 9.9.3 / AGP 9.5.3 / JDK 21 / SDK 37（内置 Kotlin） |
+| `4289769` | 12-15 | 本地离线构建适配 AGP9 |
+| `4351895` | 12-15 | UI 迁移到 Jetpack Compose + Material3 |
+| `26bd87a` | 12-15 | ViewModel + StateFlow |
+| `9c4d327` | 12-15 | Room 持久化（KSP） |
+| `2d67a18` | 12-15 | Hilt 依赖注入 |
+| `ce62d04` | 12-15 | Retrofit 网络层 + Repository + CI 修 JDK 21 |
 
 ## 经验与备忘
 
@@ -84,4 +132,7 @@ adb 直连不可用（Shizuku 未开、无线调试端口随机），改走系�
 2. **arm64 上的 x86-64 陷阱**：新版命令行工具、build-tools、AGP 自带的 aapt2 都可能是 x86-64，qemu 翻译要覆盖全部来源。
 3. **配置分层**：SDK/local.properties 在项目内（被 gitignore），aapt2 override 等机器专属配置放全局 `~/.gradle`，这样 CI 不受污染。
 4. **文档即记忆**：PROJECT.md 记录踩坑，environment.md 记录环境，脚本固化流程 —— 换手机或重装能快速恢复。
-5. **待办**：升级 AGP/Kotlin/compileSdk（升级后要同步 aapt2 override 版本号）、加 assembleRelease + 正式签名、确保 keystore 不入库。
+5. **文档日期不等于产物可用性**：AGP 9.6 文档先出但 Maven 未发布，按实际产物取 9.5.3。
+6. **内置 Kotlin 是 AGP 9 大断点**：不再需要 kotlin android 插件，kapt 全面让位 KSP。
+7. **CI 要跟本地一起升**：本地升了 JDK 21 但 CI 还留 17，直接导致 workflow 全红。
+8. **待办**：加 assembleRelease + 正式签名（keystore 不入库）、写 Compose UI 测试与 ViewModel 单元测试。

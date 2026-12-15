@@ -24,18 +24,21 @@
 
 ---
 
-## 二、当前技术栈
+## 二、当前技术栈（2026-12-15 已升级到最新）
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| JDK | 17 (Temurin) | 只在 CI 里用，本地没装 |
-| Gradle | 8.7 | 由 wrapper 锁定 |
-| Android Gradle Plugin | 8.5.2 | |
-| Kotlin | 1.9.24 | |
-| compileSdk / targetSdk | 34 | |
+| JDK | 21.0.13.1 | arm64 原生，CI 与本地统一 |
+| Gradle | 9.9.3 | wrapper 锁定 |
+| Android Gradle Plugin | 9.5.3 | Maven 最新稳定版（9.6 文档已出但产物未发布） |
+| Kotlin | 内置于 AGP 9 | 无需 `org.jetbrains.kotlin.android` 插件；Compose compiler 插件 2.5.0 |
+| compileSdk | 37.2 | `release(37){minorApiLevel=2}`；Compose 库要求 ≥37.1 |
+| targetSdk | 37 | Android 17 |
 | minSdk | 24 | Android 7.0 起 |
+| UI | Jetpack Compose + Material3 | BOM `2026.12.00`，XML 布局已全部移除 |
+| 架构 | ViewModel + StateFlow / Repository / Room(KSP) / Hilt / Retrofit 3 + 协程 | 依赖集中在 `libs.versions.toml` |
 
-> **版本偏旧但可用。** 2026 年底主流已是 AGP 8.9+ / Kotlin 2.x / compileSdk 35+。学习阶段不用急着升，但对照官方文档时 API 会有出入。
+> 已从「Kotlin 1.9 + XML + AGP 8.5」全面升级到 2026 年底主流栈。升级过程见 [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md)。
 
 ---
 
@@ -52,16 +55,22 @@ app/                                ← 本地仓库根
 ├── gradlew                         wrapper 启动脚本
 ├── build.gradle.kts                根构建脚本，声明插件版本
 ├── settings.gradle.kts             仓库源与模块声明
-├── gradle.properties              JVM 内存、并行、缓存开关
-└── app/                           ← 应用模块
-    ├── build.gradle.kts           模块配置：SDK 版本、依赖
-    ├── proguard-rules.pro         混淆规则（当前空）
+├── gradle/libs.versions.toml       版本目录（所有依赖/插件版本集中管理）
+├── gradle.properties                JVM 内存、并行、缓存开关
+├── scripts/
+│   ├── setup-local-build.sh        本地工具链一次性装机
+│   └── build-local.sh              本地出包
+└── app/                             ← 应用模块
+    ├── build.gradle.kts            模块配置：SDK 版本、依赖、插件
+    ├── proguard-rules.pro          混淆规则（当前空）
     └── src/main/
-        ├── AndroidManifest.xml    清单：Activity 声明
-        ├── java/com/yg/hello/MainActivity.kt   主界面逻辑
-        └── res/
-            ├── layout/activity_main.xml         布局
-            └── values/strings.xml, themes.xml   文案与主题
+        ├── AndroidManifest.xml     清单：Application + Activity + INTERNET 权限
+        └── java/com/yg/hello/
+            ├── CounterApplication.kt      @HiltAndroidApp
+            ├── MainActivity.kt            @AndroidEntryPoint + Compose UI
+            ├── CounterViewModel.kt        @HiltViewModel + StateFlow
+            ├── data/                      Entity / Dao / Database / Repository / ApiService
+            └── di/                        DatabaseModule / NetworkModule（Hilt Provider）
 ```
 
 ---
@@ -191,9 +200,9 @@ git push
 
 | 项 | 状态 | 位置 |
 |---|---|---|
-| JDK 17 | ✅ | apt `openjdk-17-jdk-headless` 17.0.21.1（系统） |
-| Android platform 34 | ✅ | `/root/android-sdk/platforms/android-34` |
-| build-tools 34.0.0 | ✅ | `/root/android-sdk/build-tools/34.0.0` |
+| JDK 21 | ✅ | apt `openjdk-21-jdk-headless` 21.0.13.1（系统） |
+| Android platform 37.0 + 37.2 | ✅ | `/root/android-sdk/platforms/android-37.0`、`android-37.2` |
+| build-tools 37.0.0 | ✅ | `/root/android-sdk/build-tools/37.0.0`，x86-64，已 qemu 包装 |
 | gradlew 可执行 | ✅ 绕过 | FUSE noexec，用 `sh gradlew`（脚本已封装） |
 
 SDK 装在原生 `/root/android-sdk`（不放 `/sdcard`，那边 noexec 跑不动二进制）。
@@ -215,15 +224,16 @@ aarch64 上直接跑报 `Exec format error`。已用 `qemu-user-static` 二进�
 覆盖了两处来源：
 
 1. **SDK build-tools**：每个 x86-64 工具改名成 `*.x86_64`，原位置换成 qemu 包装脚本。
-2. **AGP 自带的 aapt2**：AGP 8.5.2 从 Maven 缓存取自己的 `aapt2-8.5.2-11315950-linux`，
-   不走 SDK 那份。用全局属性 `android.aapt2FromMavenOverride` 指向包装好的副本
-   （写在 `/root/.gradle/gradle.properties`，**不进仓库、不影响 CI**）。
+2. **AGP 自带的 aapt2**：AGP 从 Maven 缓存取自己的 aapt2（8.5.2 与 9.5.3 实测都是
+   `aapt2-8.5.2-11315950-linux`），不走 SDK 那份。用全局属性
+   `android.aapt2FromMavenOverride` 指向包装好的副本（写在 `/root/.gradle/gradle.properties`，
+   **不进仓库、不影响 CI**）。
 
 前置条件：装 `qemu-user-static` + amd64 运行时库（`libc6:amd64` 等）。
 代价是 aapt2 走翻译有性能损耗，但单次构建仍约 1–2 分钟，可接受。
 
-> 注意：升级 AGP 后 Maven 那份 aapt2 的版本号会变，`setup-local-build.sh` 里的
-> `AGP_AAPT2_REL` 常量和 override 需要同步更新。
+> 升级到 AGP 9.5.3 后实测 aapt2 版本没变，旧 override 继续有效；将来若 AGP 换了 aapt2
+> 版本（缓存里出现新目录），需重新包装并用 `find` 定位，更新 override。
 
 ---
 
@@ -267,10 +277,10 @@ SDK 装在原生文件系统 `/root/android-sdk`（`/sdcard` 是 FUSE，noexec�
 
 | 组件 | 位置 | 来源 |
 |---|---|---|
-| JDK 17 | 系统 `/usr/lib/jvm/java-17-openjdk-arm64` | apt（arm64 原生） |
+| JDK 21 | 系统 `/usr/lib/jvm/java-21-openjdk-arm64` | apt（arm64 原生） |
 | cmdline-tools | `/root/android-sdk/cmdline-tools/latest` | 旧版 9477386（纯 Java，新版 `android` 是 x86-64 跑不了） |
-| platform 34 | `/root/android-sdk/platforms/android-34` | sdkmanager |
-| build-tools 34 | `/root/android-sdk/build-tools/34.0.0` | sdkmanager |
+| platform 37.0 + 37.2 | `/root/android-sdk/platforms/android-37.0`、`android-37.2` | sdkmanager（编译用 37.2） |
+| build-tools 37 | `/root/android-sdk/build-tools/37.0.0` | sdkmanager |
 | aapt2 override | `/root/android-sdk/aapt2-agp/aapt2` | AGP Maven 缓存副本 + qemu 包装 |
 | qemu 翻译 | `/usr/bin/qemu-x86_64-static` + amd64 libc | apt |
 
@@ -287,6 +297,8 @@ SDK 装在原生文件系统 `/root/android-sdk`（`/sdcard` 是 FUSE，noexec�
 4. AGP 用的是 Maven 缓存里的 aapt2，不是 SDK 那份 → 必须走
    `android.aapt2FromMavenOverride`（写在 `/root/.gradle/gradle.properties`，不进仓库）。
 5. `/sdcard` noexec → gradlew 一律加 `sh` 前缀。
+6. Compose BOM 要求 compileSdk ≥37.1 → AGP 9 用 `release(37){minorApiLevel=2}` 指定 37.2。
+7. CI 也必须升 JDK 21（`build.yml` 的 `setup-java`），否则 Gradle 9 构建失败。
 
 配置全部落在 `/root` 或 `~/.gradle`，**不进 git、不影响 GitHub Actions**。
 
@@ -294,20 +306,17 @@ SDK 装在原生文件系统 `/root/android-sdk`（`/sdcard` 是 FUSE，noexec�
 
 ## 九、当前示例应用
 
-一个计数器，用来验证链路是否真的通了。
+一个计数器 + 网络请求示例，用来验证整条现代安卓开发链路。
 
-**MainActivity.kt 要点：**
-- `AppCompatActivity` 继承
-- `onCreate` 里 `setContentView(R.layout.activity_main)`
-- `findViewById<TextView>` / `<Button>` 拿控件引用
-- `setOnClickListener` 里更新计数并刷新文案
+**架构分层：**
+- `MainActivity`（`@AndroidEntryPoint`）→ `setContent { MaterialTheme { CounterScreen() } }`
+- `CounterScreen`（`@Composable`）：`collectAsState` 观察 ViewModel 的 StateFlow，两个按钮「点我」「加载网络数据」
+- `CounterViewModel`（`@HiltViewModel`）：`count: StateFlow<Int>` 来自 Room DAO，`increment()` 写库，`loadTodo()` 走网络
+- `CounterRepository`：注入 `ApiService` + `CounterDao`，隔离数据源
+- `data/`：Room（Entity/Dao/Database）+ Retrofit ApiService + Todo 模型
+- `di/`：Hilt 提供 DAO（`DatabaseModule`）和 ApiService（`NetworkModule`）
 
-**布局要点：**
-- `ConstraintLayout` 做约束定位
-- `TextView` 显示次数，`Button` 触发点击
-- 文案走 `strings.xml`，用 `%1$d` 占位
-
-**验证标准**：装上后点「点我」，数字递增就是整条链路通了。
+**验证标准**：装上后点「点我」数字递增，点「加载网络数据」显示 `jsonplaceholder.typicode.com/todos/1` 的 title；都已实测通过。
 
 ---
 
@@ -315,11 +324,12 @@ SDK 装在原生文件系统 `/root/android-sdk`（`/sdcard` 是 FUSE，noexec�
 
 ### 可选补强
 
-- [x] 装 APK 到手机验证一次——2026-12-15 完成，`com.yg.hello` 计数器点击递增正常
+- [x] 装 APK 到手机验证一次——计数器递增 + 网络请求均正常
 - [x] 补本地构建能力（JDK + SDK + build-tools + aapt2 兼容）——2026-12-15 完成
-- [ ] 升级 AGP / Kotlin / compileSdk 到较新版本（升级后需更新 aapt2 override 版本号）
+- [x] 升级到 2026 年底最新栈——Gradle 9.9.3 / AGP 9.5.3 / 内置 Kotlin / SDK 37.2 / Compose + ViewModel/Room/Hilt/Retrofit，2026-12-15 完成
 - [ ] 加 `assembleRelease` + 正式签名（需要 keystore）
 - [ ] 确保 keystore 不提交进仓库
+- [ ] 写 Compose UI 测试与 ViewModel 单元测试
 
 ### 学习路线建议
 
@@ -348,9 +358,13 @@ SDK 装在原生文件系统 `/root/android-sdk`（`/sdcard` 是 FUSE，noexec�
 | Releases 里没有 | 看 `permissions: contents: write` 在不在 |
 | `./gradlew` Permission denied | FUSE noexec，用 `sh gradlew` |
 | SSH 报权限太开放 | 私钥不在 `/root/.ssh` 或被 chmod 改过 |
+| CI 突然全失败（升级后） | 检查 `build.yml` 的 `java-version`：Gradle 9 必须 JDK 21 |
 | `Exec format error`（本地构建） | x86-64 工具没包装，重跑 `setup-local-build.sh` |
 | `AAPT2 Daemon startup failed` / `Syntax error: "(" unexpected` | AGP 的 aapt2 没走 override，检查 `/root/.gradle/gradle.properties` 的 `android.aapt2FromMavenOverride` |
-| 升级 AGP 后 aapt2 又报架构错 | Maven 缓存 aapt2 版本号变了，更新 `setup-local-build.sh` 的 `AGP_AAPT2_REL` 并重配 override |
+| 升级 AGP 后 aapt2 又报架构错 | Maven 缓存 aapt2 版本号变了，更新 `setup-local-build.sh` 的 aapt2 定位并重配 override |
+| `checkDebugAarMetadata` 要求 compileSdk ≥37.1 | Compose BOM 2026.12 的要求；用 `release(37){minorApiLevel=2}`，光写整数 37 不够 |
+| resource style/Theme.Material3 not found | Compose 应用不需要 material XML 主题，用 `android:Theme.Material.Light.NoActionBar` |
+| `Invalid version catalog dependency notation` | `libs.versions.toml` 里版本键不能和库/插件别名混淆；版本只能写在 `[versions]` 段 |
 | `Could not determine SDK root` | sdkmanager 要用旧版 9477386，且带 `--sdk_root=/root/android-sdk` |
 | git 一直显示 gradlew 改动 | `core.fileMode false` 没设 |
 | adb 连不上手机 | 无线调试没开，或端口变了（Android 每次随机） |
