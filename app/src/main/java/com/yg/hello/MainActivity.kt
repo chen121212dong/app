@@ -11,14 +11,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,24 +32,16 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun CounterScreen() {
-    var count by remember { mutableIntStateOf(0) }
+fun CounterScreen(viewModel: CounterViewModel = viewModel()) {
+    val count by viewModel.count.collectAsState()
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(text = "点击了 $count 次", fontSize = 24.sp)
-        Button(onClick = { count++ }) {
+        Button(onClick = { viewModel.increment() }) {
             Text(text = "点我")
         }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun CounterScreenPreview() {
-    MaterialTheme {
-        CounterScreen()
     }
 }
