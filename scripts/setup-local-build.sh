@@ -5,14 +5,17 @@
 set -e
 
 SDK=/root/android-sdk
-AGP_AAPT2_REL=aapt2-8.5.2-11315950-linux   # 跟 AGP 版本绑定，升级 AGP 后要改
+JDK=/usr/lib/jvm/java-21-openjdk-arm64
+PLATFORM="platforms;android-37.0"
+BUILD_TOOLS="build-tools;37.0.0"
+AGP_AAPT2_REL=aapt2-8.5.2-11315950-linux   # AGP9.5.3 实测仍用这版；升级后按 find 结果核对
 
 echo "== 1. 基础工具 =="
 export DEBIAN_FRONTEND=noninteractive
 mkdir -p /usr/share/man/man1 /usr/share/man/man3   # proot 里常缺，缺了 dpkg 配不了 java
 apt-get update -qq
 apt-get install -y -qq \
-  openjdk-17-jdk-headless unzip curl wget ca-certificates qemu-user-static
+  openjdk-21-jdk-headless unzip curl wget ca-certificates qemu-user-static
 
 echo "== 2. amd64 运行时（qemu 翻译 x86-64 工具需要）=="
 dpkg --add-architecture amd64
@@ -34,15 +37,15 @@ if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
   rm -rf "$SDK/cmdline-tools/latest"
   mv /tmp/cmdline-tools/cmdline-tools "$SDK/cmdline-tools/latest"
 fi
-export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
+export JAVA_HOME=$JDK
 yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses --sdk_root="$SDK" >/dev/null 2>&1 || true
 "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --install \
-  "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+  "$PLATFORM" "$BUILD_TOOLS" "platform-tools"
 
 echo "== 4. 包装 build-tools 里的 x86-64 二进制 =="
 python3 - <<'PY'
 import os, struct
-BT = "/root/android-sdk/build-tools/34.0.0"
+BT = "/root/android-sdk/build-tools/37.0.0"
 for f in sorted(os.listdir(BT)):
     p = os.path.join(BT, f)
     if not os.path.isfile(p) or os.path.islink(p):
